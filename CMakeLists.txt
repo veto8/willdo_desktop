@@ -50,6 +50,8 @@ if(NOT nappgui_DIR AND EXISTS "/usr/local/nappgui/cmake/nappgui-config.cmake")
 endif()
 
 find_package(nappgui REQUIRED)
+find_package(CURL REQUIRED)
+find_package(SQLite3 REQUIRED)
 
 if(APPLE)
     add_executable(willdo_desktop MACOSX_BUNDLE
@@ -64,6 +66,8 @@ endif()
 target_include_directories(willdo_desktop PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/src"
     "${NAPPGUI_INCLUDE_PATH}"
+    ${CURL_INCLUDE_DIRS}
+    ${SQLite3_INCLUDE_DIRS}
 )
 
 target_link_libraries(willdo_desktop PRIVATE
@@ -76,6 +80,8 @@ target_link_libraries(willdo_desktop PRIVATE
     nappgui::core
     nappgui::osbs
     nappgui::sewer
+    CURL::libcurl
+    SQLite::SQLite3
 )
 
 if(APPLE)
