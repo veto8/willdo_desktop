@@ -548,7 +548,7 @@ static void on_table_data(App *app, Event *e) {
         static char prev[256];
         if (pos->row >= G->row_count) return;
         n = &G->notes[G->rows[pos->row]];
-        switch (pos->column) {
+        switch (pos->col) {
         case 0: cell->text = n->title; break;
         case 1:
             copy_str(prev, sizeof(prev), n->content);
@@ -570,10 +570,12 @@ static void on_table_data(App *app, Event *e) {
 
 static void on_row_select(App *app, Event *e) {
     const EvTbSel *p = event_params(e, EvTbSel);
+    const uint32_t *row;
     (void)app;
-    if (!p || p->empty == TRUE) return;
-    if ((uint32_t)p->row >= G->row_count) return;
-    open_editor(&G->notes[G->rows[p->row]]);
+    if (!p || arrst_size(p->sel, uint32_t) == 0) return;
+    row = arrst_get_const(p->sel, 0, uint32_t);
+    if (*row >= G->row_count) return;
+    open_editor(&G->notes[G->rows[*row]]);
 }
 
 static void on_delete_clicked(App *app, Event *e) {
@@ -673,7 +675,7 @@ static Layout *editor_layout(void) {
     layout_vmargin(layout, 4, 6);
     layout_vsize(layout, 3, 280);
     layout_hsize(layout, 0, 520);
-    layout_hexpand(layout, 1, 0);
+    layout_hexpand(layout, 1);
     layout_margin(layout, 10);
     return layout;
 }
@@ -692,7 +694,7 @@ static void open_editor(const Note *note) {
         window_title(G->edit_window, "Edit Note");
         edit_text(G->title_edit, note->title);
         textview_clear(G->content_edit);
-        textview_writef(G->content_edit, "%s", note->content);
+        textview_writef(G->content_edit, note->content);
         textview_select(G->content_edit, -1, -1);
     } else {
         memset(&G->editing, 0, sizeof(G->editing));
@@ -805,7 +807,7 @@ static Layout *settings_layout(void) {
     layout_vmargin(layout, 4, 6);
     layout_vmargin(layout, 5, 6);
     layout_vmargin(layout, 6, 6);
-    layout_hexpand(layout, 1, 0);
+    layout_hexpand(layout, 1);
     layout_hsize(layout, 1, 420);
     layout_margin(layout, 10);
     return layout;
@@ -1239,7 +1241,7 @@ static Layout *main_layout(void) {
     layout_button(toolbar, undo, 4, 0);
     layout_button(toolbar, sync, 5, 0);
     layout_button(toolbar, settings, 6, 0);
-    layout_hexpand(toolbar, 2);
+    layout_hexpand(toolbar, 1);
     layout_hmargin(toolbar, 0, 8);
     layout_hmargin(toolbar, 1, 8);
     layout_hmargin(toolbar, 2, 8);
