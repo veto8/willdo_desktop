@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(willdo_desktop C)
+project(willdo_desktop C CXX)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
