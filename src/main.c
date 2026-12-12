@@ -35,6 +35,8 @@ typedef struct _app_t {
     Edit *set_pass;
     Button *set_sync;
     Label *settings_status;
+    TextView *set_log;
+    char sync_log[8192];
     Note *notes;
     uint32_t note_count;
     uint32_t *rows;
@@ -47,6 +49,7 @@ typedef struct _app_t {
     char db_path[1024];
     char host[512];
     char database[256];
+    char database_auto[256];
     char user[256];
     char password[256];
     bool_t sync_enabled;
@@ -265,12 +268,30 @@ static void ensure_parent_dir(const char *path) {
     }
 }
 
+static void database_name_for_user(const char *username, char *out, size_t out_size) {
+    char trimmed[256];
+    size_t i, j = 0;
+    trim_copy(username, trimmed, sizeof(trimmed));
+    if (trimmed[0] == '\0') { if (out_size) out[0] = '\0'; return; }
+    if (out_size < 8) { if (out_size) out[0] = '\0'; return; }
+    copy_str(out, out_size, "userdb-");
+    j = strlen(out);
+    for (i = 0; trimmed[i] != '\0' && j + 2 < out_size; i++) {
+        unsigned char c = (unsigned char)trimmed[i];
+        static const char hex[] = "0123456789abcdef";
+        out[j++] = hex[(c >> 4) & 0xF];
+        out[j++] = hex[c & 0xF];
+    }
+    out[j] = '\0';
+}
+
 static void load_config(void) {
     sqlite3_stmt *st = NULL;
     const char *home = getenv("HOME");
     if (home) snprintf(G->db_path, sizeof(G->db_path), "%s/.local/share/willdo_desktop/willdo.db", home);
     else copy_str(G->db_path, sizeof(G->db_path), "willdo.db");
     copy_str(G->database, sizeof(G->database), "willdo");
+    copy_str(G->database_auto, sizeof(G->database_auto), "");
     G->sync_enabled = FALSE;
     G->last_sync_at = 0;
     if (!G->db) return;
@@ -281,6 +302,7 @@ static void load_config(void) {
             if (!k || !v) continue;
             if (strcmp(k, "cfg_host") == 0) copy_str(G->host, sizeof(G->host), v);
             else if (strcmp(k, "cfg_database") == 0) copy_str(G->database, sizeof(G->database), v);
+            else if (strcmp(k, "cfg_database_auto") == 0) copy_str(G->database_auto, sizeof(G->database_auto), v);
             else if (strcmp(k, "cfg_user") == 0) copy_str(G->user, sizeof(G->user), v);
             else if (strcmp(k, "cfg_password") == 0) copy_str(G->password, sizeof(G->password), v);
             else if (strcmp(k, "cfg_sync") == 0) G->sync_enabled = strcmp(v, "1") == 0;
@@ -291,14 +313,14 @@ static void load_config(void) {
 }
 
 static void save_config(void) {
-    const char *keys[] = {"cfg_host","cfg_database","cfg_user","cfg_password","cfg_sync"};
-    const char *vals[5];
+    const char *keys[] = {"cfg_host","cfg_database","cfg_database_auto","cfg_user","cfg_password","cfg_sync"};
+    const char *vals[6];
     char syncv[2] = "0";
     int i;
-    vals[0] = G->host; vals[1] = G->database; vals[2] = G->user; vals[3] = G->password;
+    vals[0] = G->host; vals[1] = G->database; vals[2] = G->database_auto; vals[3] = G->user; vals[4] = G->password;
     syncv[0] = G->sync_enabled ? '1' : '0';
-    vals[4] = syncv;
-    for (i = 0; i < 5; i++) {
+    vals[5] = syncv;
+    for (i = 0; i < 6; i++) {
         sqlite3_stmt *st = NULL;
         if (sqlite3_prepare_v2(G->db, "INSERT OR REPLACE INTO sync_state(key,value) VALUES(?,?)", -1, &st, NULL) == SQLITE_OK) {
             bind_text(st, 1, keys[i]);
@@ -420,9 +442,39 @@ static void format_when(int64_t ts, char *out, size_t out_size) {
     }
 }
 
+static void append_log(const char *text) {
+    char line[1024];
+    time_t t;
+    struct tm tmv;
+    size_t cur, add;
+    if (!text || !text[0] || !G) return;
+    t = time(NULL);
+#if defined(_WIN32)
+    localtime_s(&tmv, &t);
+#else
+    localtime_r(&t, &tmv);
+#endif
+    strftime(line, sizeof(line), "%H:%M:%S ", &tmv);
+    strncat(line, text, sizeof(line) - strlen(line) - 2);
+    strncat(line, "\n", sizeof(line) - strlen(line) - 1);
+    cur = strlen(G->sync_log);
+    add = strlen(line);
+    if (cur + add + 1 >= sizeof(G->sync_log)) {
+        size_t keep = sizeof(G->sync_log) / 2;
+        size_t drop = (cur > keep) ? (cur - keep) : 0;
+        if (drop > 0) memmove(G->sync_log, G->sync_log + drop, cur - drop + 1);
+        cur = strlen(G->sync_log);
+    }
+    if (cur + add + 1 < sizeof(G->sync_log)) {
+        memcpy(G->sync_log + cur, line, add + 1);
+    }
+    if (G->set_log) textview_writef(G->set_log, line);
+}
+
 static void set_status(const char_t *text) {
     copy_str(G->status_text, sizeof(G->status_text), text ? text : "");
     if (G->status_label) label_text(G->status_label, G->status_text);
+    append_log(text);
 }
 
 static void update_pending_label(void) {
@@ -650,6 +702,9 @@ static Layout *editor_layout(void) {
     Label *hint = label_create();
     G->title_edit = edit_create();
     G->content_edit = textview_create();
+    textview_editable(G->content_edit, TRUE);
+    textview_wrap(G->content_edit, TRUE);
+    textview_show_select(G->content_edit, TRUE);
     label_text(lt, "Title (optional)");
     label_text(lc, "Content");
     label_text(hint, "Title falls back to first line of content.");
@@ -673,7 +728,7 @@ static Layout *editor_layout(void) {
     layout_vmargin(layout, 4, 6);
     layout_vsize(layout, 3, 280);
     layout_hsize(layout, 0, 520);
-    layout_hexpand(layout, 1);
+    layout_hexpand(layout, 0);
     layout_margin(layout, 10);
     return layout;
 }
@@ -687,12 +742,14 @@ static void open_editor(const Note *note) {
         window_panel(G->edit_window, panel);
     }
     G->editing_existing = (note != NULL);
+    textview_editable(G->content_edit, TRUE);
+    textview_wrap(G->content_edit, TRUE);
     if (note) {
         G->editing = *note;
         window_title(G->edit_window, "Edit Note");
         edit_text(G->title_edit, note->title);
         textview_clear(G->content_edit);
-        textview_writef(G->content_edit, note->content);
+        textview_writef(G->content_edit, note->content ? note->content : "");
         textview_select(G->content_edit, -1, -1);
     } else {
         memset(&G->editing, 0, sizeof(G->editing));
@@ -704,14 +761,43 @@ static void open_editor(const Note *note) {
     window_show(G->edit_window);
 }
 
+static void maybe_autofill_database(void) {
+    char name[256];
+    char current[256];
+    trim_copy(G->database, current, sizeof(current));
+    if (G->database_auto[0] != '\0' && strcmp(current, G->database_auto) != 0) return;
+    database_name_for_user(G->user, name, sizeof(name));
+    copy_str(G->database, sizeof(G->database), name);
+    copy_str(G->database_auto, sizeof(G->database_auto), name);
+}
+
+static void on_settings_user_change(App *app, Event *e) {
+    const char *name;
+    char newname[256];
+    (void)app; (void)e;
+    if (!G->set_user) return;
+    name = edit_get_text(G->set_user);
+    if (strcmp(G->user, name) == 0) return;
+    copy_str(G->user, sizeof(G->user), name);
+    maybe_autofill_database();
+    if (G->set_db) {
+        const char *cur = edit_get_text(G->set_db);
+        if (strcmp(cur, G->database) != 0)
+            edit_text(G->set_db, G->database);
+    }
+    (void)newname;
+}
+
 static void on_settings_save(App *app, Event *e) {
     (void)app; (void)e;
     copy_str(G->host, sizeof(G->host), edit_get_text(G->set_host));
-    copy_str(G->database, sizeof(G->database), edit_get_text(G->set_db));
     copy_str(G->user, sizeof(G->user), edit_get_text(G->set_user));
+    copy_str(G->database, sizeof(G->database), edit_get_text(G->set_db));
     copy_str(G->password, sizeof(G->password), edit_get_text(G->set_pass));
     G->sync_enabled = button_get_state(G->set_sync) == ekGUI_ON;
+    maybe_autofill_database();
     if (G->database[0] == '\0') copy_str(G->database, sizeof(G->database), "willdo");
+    if (G->set_db) edit_text(G->set_db, G->database);
     save_config();
     if (G->settings_status) label_text(G->settings_status, "Settings saved.");
     set_status("Settings saved.");
@@ -726,10 +812,13 @@ static void on_settings_remove(App *app, Event *e) {
     (void)app; (void)e;
     copy_str(G->host, sizeof(G->host), "");
     copy_str(G->user, sizeof(G->user), "");
+    copy_str(G->database, sizeof(G->database), "willdo");
+    copy_str(G->database_auto, sizeof(G->database_auto), "");
     copy_str(G->password, sizeof(G->password), "");
     G->sync_enabled = FALSE;
     edit_text(G->set_host, "");
     edit_text(G->set_user, "");
+    edit_text(G->set_db, "willdo");
     edit_text(G->set_pass, "");
     button_state(G->set_sync, ekGUI_OFF);
     save_config();
@@ -745,12 +834,13 @@ static void on_settings_sync_now(App *app, Event *e) {
 }
 
 static Layout *settings_layout(void) {
-    Layout *layout = layout_create(2, 8);
+    Layout *layout = layout_create(2, 9);
     Label *lh = label_create();
-    Label *ld = label_create();
     Label *lu = label_create();
+    Label *ld = label_create();
     Label *lp = label_create();
     Label *ls = label_create();
+    Label *ll = label_create();
     Label *info = label_create();
     Layout *buttons = layout_create(4, 1);
     Button *save = button_push();
@@ -758,17 +848,21 @@ static Layout *settings_layout(void) {
     Button *remove = button_push();
     Button *close = button_push();
     G->set_host = edit_create();
-    G->set_db = edit_create();
     G->set_user = edit_create();
+    G->set_db = edit_create();
     G->set_pass = edit_create();
     G->set_sync = button_check();
     G->settings_status = label_create();
+    G->set_log = textview_create();
+    textview_editable(G->set_log, FALSE);
+    textview_wrap(G->set_log, TRUE);
     label_text(lh, "Host");
-    label_text(ld, "Database");
     label_text(lu, "User");
+    label_text(ld, "Database");
     label_text(lp, "Password");
     label_text(ls, "Sync");
-    label_text(info, "Remote hosts should use https://. Plain http:// is only for localhost.");
+    label_text(ll, "Log");
+    label_text(info, "Remote hosts should use https://. Database is filled from username as userdb-hex unless you change it. Log shows API requests.");
     label_multiline(info, TRUE);
     button_text(G->set_sync, "Enable sync");
     button_text(save, "Save");
@@ -779,15 +873,16 @@ static Layout *settings_layout(void) {
     button_OnClick(sync, listener(NULL, on_settings_sync_now, App));
     button_OnClick(remove, listener(NULL, on_settings_remove, App));
     button_OnClick(close, listener(NULL, on_settings_close, App));
+    edit_OnChange(G->set_user, listener(NULL, on_settings_user_change, App));
     edit_text(G->set_host, G->host);
-    edit_text(G->set_db, G->database);
     edit_text(G->set_user, G->user);
+    edit_text(G->set_db, G->database);
     edit_text(G->set_pass, G->password);
     button_state(G->set_sync, G->sync_enabled ? ekGUI_ON : ekGUI_OFF);
     label_text(G->settings_status, "");
     layout_label(layout, lh, 0, 0); layout_edit(layout, G->set_host, 1, 0);
-    layout_label(layout, ld, 0, 1); layout_edit(layout, G->set_db, 1, 1);
-    layout_label(layout, lu, 0, 2); layout_edit(layout, G->set_user, 1, 2);
+    layout_label(layout, lu, 0, 1); layout_edit(layout, G->set_user, 1, 1);
+    layout_label(layout, ld, 0, 2); layout_edit(layout, G->set_db, 1, 2);
     layout_label(layout, lp, 0, 3); layout_edit(layout, G->set_pass, 1, 3);
     layout_label(layout, ls, 0, 4); layout_button(layout, G->set_sync, 1, 4);
     layout_label(layout, info, 0, 5);
@@ -797,6 +892,8 @@ static Layout *settings_layout(void) {
     layout_button(buttons, remove, 2, 0);
     layout_button(buttons, close, 3, 0);
     layout_layout(layout, buttons, 0, 7);
+    layout_label(layout, ll, 0, 8);
+    layout_textview(layout, G->set_log, 1, 8);
     layout_hmargin(layout, 0, 10);
     layout_vmargin(layout, 0, 6);
     layout_vmargin(layout, 1, 6);
@@ -805,6 +902,8 @@ static Layout *settings_layout(void) {
     layout_vmargin(layout, 4, 6);
     layout_vmargin(layout, 5, 6);
     layout_vmargin(layout, 6, 6);
+    layout_vmargin(layout, 7, 6);
+    layout_vsize(layout, 8, 140);
     layout_hexpand(layout, 1);
     layout_hsize(layout, 1, 420);
     layout_margin(layout, 10);
@@ -813,6 +912,7 @@ static Layout *settings_layout(void) {
 
 static void open_settings_window(void) {
     Panel *panel;
+    maybe_autofill_database();
     if (!G->settings_window) {
         G->settings_window = window_create(ekWINDOW_STD);
         panel = panel_create();
@@ -821,10 +921,16 @@ static void open_settings_window(void) {
         window_title(G->settings_window, "Settings");
     } else {
         edit_text(G->set_host, G->host);
-        edit_text(G->set_db, G->database);
         edit_text(G->set_user, G->user);
+        edit_text(G->set_db, G->database);
         edit_text(G->set_pass, G->password);
         button_state(G->set_sync, G->sync_enabled ? ekGUI_ON : ekGUI_OFF);
+    }
+    if (G->settings_status) label_text(G->settings_status, "");
+    if (G->set_log) {
+        textview_clear(G->set_log);
+        if (G->sync_log[0] != '\0') textview_writef(G->set_log, G->sync_log);
+        textview_select(G->set_log, -1, -1);
     }
     window_origin(G->settings_window, v2df(160, 140));
     window_show(G->settings_window);
@@ -852,8 +958,12 @@ static int http_json(const char *method, const char *url, const char *user, cons
     CURLcode res;
     struct curl_slist *headers = NULL;
     Mem mem = {0};
+    char logline[1200];
+    long code = 0;
     curl = curl_easy_init();
     if (!curl) return -1;
+    snprintf(logline, sizeof(logline), "REQ %s %s", method ? method : "GET", url ? url : "");
+    append_log(logline);
     if (out) *out = NULL;
     curl_easy_setopt(curl, CURLOPT_URL, url);
     curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, method);
@@ -873,12 +983,17 @@ static int http_json(const char *method, const char *url, const char *user, cons
     curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
     res = curl_easy_perform(curl);
     if (res != CURLE_OK) {
+        snprintf(logline, sizeof(logline), "ERR %s %s (%s)", method ? method : "GET", url ? url : "", curl_easy_strerror(res));
+        append_log(logline);
         curl_slist_free_all(headers);
         curl_easy_cleanup(curl);
         free(mem.data);
         return -1;
     }
-    if (status) curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, status);
+    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &code);
+    if (status) *status = code;
+    snprintf(logline, sizeof(logline), "RES %ld %s %s", code, method ? method : "GET", url ? url : "");
+    append_log(logline);
     curl_slist_free_all(headers);
     curl_easy_cleanup(curl);
     if (out) *out = mem.data; else free(mem.data);
