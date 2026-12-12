@@ -569,13 +569,11 @@ static void on_table_data(App *app, Event *e) {
 }
 
 static void on_row_select(App *app, Event *e) {
-    const EvTbSel *p = event_params(e, EvTbSel);
-    const uint32_t *row;
+    const EvTbRow *p = event_params(e, EvTbRow);
     (void)app;
-    if (!p || arrst_size(p->sel, uint32_t) == 0) return;
-    row = arrst_get_const(p->sel, 0, uint32_t);
-    if (*row >= G->row_count) return;
-    open_editor(&G->notes[G->rows[*row]]);
+    if (!p) return;
+    if (p->row >= G->row_count) return;
+    open_editor(&G->notes[G->rows[p->row]]);
 }
 
 static void on_delete_clicked(App *app, Event *e) {
@@ -1183,6 +1181,55 @@ static void do_sync(void) {
     set_status(msg);
 }
 
+static void on_quit(App *app, Event *e) {
+    (void)app; (void)e;
+    osapp_finish();
+}
+
+static Menu *app_menubar(void) {
+    Menu *menubar = menu_create();
+    Menu *file = menu_create();
+    Menu *edit = menu_create();
+
+    MenuItem *file_item = menuitem_create();
+    MenuItem *new_item = menuitem_create();
+    MenuItem *sync_item = menuitem_create();
+    MenuItem *quit_item = menuitem_create();
+    menuitem_text(file_item, "File");
+    menuitem_text(new_item, "New Note");
+    menuitem_OnClick(new_item, listener(NULL, on_new_clicked, App));
+    menuitem_text(sync_item, "Sync Now");
+    menuitem_OnClick(sync_item, listener(NULL, on_sync_clicked, App));
+    menuitem_text(quit_item, "Quit");
+    menuitem_OnClick(quit_item, listener(NULL, on_quit, App));
+    menu_add_item(file, new_item);
+    menu_add_item(file, sync_item);
+    menu_add_item(file, menuitem_separator());
+    menu_add_item(file, quit_item);
+    menuitem_submenu(file_item, &file);
+    menu_add_item(menubar, file_item);
+
+    MenuItem *edit_item = menuitem_create();
+    MenuItem *del_item = menuitem_create();
+    MenuItem *undo_item = menuitem_create();
+    MenuItem *settings_item = menuitem_create();
+    menuitem_text(edit_item, "Edit");
+    menuitem_text(del_item, "Delete Note");
+    menuitem_OnClick(del_item, listener(NULL, on_delete_clicked, App));
+    menuitem_text(undo_item, "Undo Delete");
+    menuitem_OnClick(undo_item, listener(NULL, on_undo_clicked, App));
+    menuitem_text(settings_item, "Settings...");
+    menuitem_OnClick(settings_item, listener(NULL, on_settings_clicked, App));
+    menu_add_item(edit, del_item);
+    menu_add_item(edit, undo_item);
+    menu_add_item(edit, menuitem_separator());
+    menu_add_item(edit, settings_item);
+    menuitem_submenu(edit_item, &edit);
+    menu_add_item(menubar, edit_item);
+
+    return menubar;
+}
+
 static Layout *main_layout(void) {
     Layout *layout = layout_create(1, 4);
     Layout *toolbar = layout_create(7, 1);
@@ -1282,6 +1329,10 @@ static App *i_create(void) {
     window_title(G->window, "Willdo");
     window_origin(G->window, v2df(100, 100));
     window_OnClose(G->window, listener(NULL, on_window_close, App));
+    {
+        Menu *menubar = app_menubar();
+        osapp_menubar(menubar, G->window);
+    }
     refresh();
     if (G->sync_enabled) do_sync();
     set_status("Ready.");
@@ -1304,5 +1355,6 @@ static void i_update(App *app, const real64_t prtime, const real64_t ctime) {
 }
 
 #include <osbs/osbs.h>
+#include <osapp/osapp.h>
 #include <osapp/osmain.h>
 osmain_sync(0.0, i_create, i_destroy, i_update, "", App)
