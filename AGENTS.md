@@ -28,9 +28,8 @@ the first type.
 
 ## Structure
 
-- `src/main.c` — entry point and main NAppGUI window
-- `src/CMakeLists.txt` — app target, links `couchdb_sync_c`
-- `CMakeLists.txt` — NAppGUI desktop app definition; adds `../couchdb_sync_c`
+- `src/main.c` — NAppGUI app: note list (search/filter, delete, undo), editor window, settings window, local SQLite store (`documents`/`sync_state`, iOS-compatible schema), CouchDB push/pull sync
+- `CMakeLists.txt` — desktop app definition; resolves `../couchdb_sync_c`, links NAppGUI + curl + sqlite3
 - `build.sh` — configure, build, run (`release`, `debug`, `gdb`, `asan`)
 - `ask.sh`, `ask.d/` — task runner and helper scripts
 - `couchdb.conf.example` — config template; `couchdb.conf` is gitignored
@@ -49,8 +48,6 @@ the first type.
 ## Notes
 
 - Repo remote: `git@github.com:veto8/willdo_desktop.git`.
-- CouchDB sync and local storage go through `github/couchdb_sync_c`. The library
-  provides local CRUD (`couchdb_sync_get/put/delete/all_docs`), pending tracking
-  (`couchdb_sync_pending_count`) and pull/push/sync with checkpoints.
-- Status: milestone 1 scaffold builds an empty NAppGUI window. Next: store
-  wrapper over the library CRUD, then the note list/editor GUI.
+- Local notes use the iOS-compatible `documents`/`sync_state` SQLite schema in `~/.local/share/willdo_desktop/willdo.db` (same document shape as `github/willdo`).
+- CouchDB sync is manual (Settings -> Sync Now) and also runs on launch when sync is enabled; push uses per-doc PUT with conflict compare on `updated_at`, pull uses `_changes?include_docs=true`.
+- Status: functional desktop GUI (list/search/edit/delete/undo/settings/sync). `couchdb_sync_c` is linked/resolved by CMake; local CRUD currently uses the iOS-compatible SQLite schema directly.

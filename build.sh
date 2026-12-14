@@ -24,11 +24,32 @@ rm -rf build
 cmake -S . -B build -DCMAKE_BUILD_TYPE="$BUILD_TYPE" -DCMAKE_INSTALL_PREFIX="$NAPPGUI_ROOT" $EXTRA_FLAGS
 cmake --build build
 
-BIN="build/Release/bin/$APP"
-if [ -x "build/Debug/bin/$APP" ]; then
-  BIN="build/Debug/bin/$APP"
-elif [ -x "build/Release/bin/$APP" ]; then
-  BIN="build/Release/bin/$APP"
+APP_BUNDLE=""
+for candidate in \
+  "build/Release/bin/$APP.app" \
+  "build/Debug/bin/$APP.app" \
+  "build/$APP.app"; do
+  if [ -d "$candidate" ]; then
+    APP_BUNDLE="$candidate"
+    break
+  fi
+done
+
+BIN=""
+for candidate in \
+  "build/Release/bin/$APP" \
+  "build/Debug/bin/$APP" \
+  "build/$APP.app/Contents/MacOS/$APP" \
+  "build/$APP"; do
+  if [ -x "$candidate" ]; then
+    BIN="$candidate"
+    break
+  fi
+done
+
+if [ -z "$BIN" ] && [ -z "$APP_BUNDLE" ]; then
+  echo "Built binary not found."
+  exit 1
 fi
 
 if [ "$MODE" = "gdb" ]; then
@@ -45,10 +66,14 @@ fi
 case "$(uname)" in
   Darwin)
     if [ "$BUILD_TYPE" = "Debug" ]; then
-      "$BIN"
+      exec "$BIN"
+    elif [ -n "$APP_BUNDLE" ]; then
+      open "$APP_BUNDLE"
     else
-      open "build/Release/bin/$APP.app"
+      exec "$BIN"
     fi
     ;;
-  *) "$BIN" ;;
+  *)
+    exec "$BIN"
+    ;;
 esac
