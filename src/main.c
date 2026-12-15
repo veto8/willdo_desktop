@@ -399,12 +399,17 @@ static void load_notes(void) {
 }
 
 static bool_t note_matches(const Note *n, const char *q) {
-    char ql[256]; char tl[300]; char cl[900];
+    char ql[256];
+    char tl[300];
+    char cl[900];
     size_t i;
     if (!q || q[0] == '\0') return TRUE;
-    for (i = 0; i < sizeof(ql)-1 && q[i]; i++) ql[i] = (char)tolower((unsigned char)q[i]); ql[i] = '\0';
-    for (i = 0; i < sizeof(tl)-1 && n->title[i]; i++) tl[i] = (char)tolower((unsigned char)n->title[i]); tl[i] = '\0';
-    for (i = 0; i < sizeof(cl)-1 && n->content[i]; i++) cl[i] = (char)tolower((unsigned char)n->content[i]); cl[i] = '\0';
+    for (i = 0; i < sizeof(ql) - 1 && q[i]; i++) ql[i] = (char)tolower((unsigned char)q[i]);
+    ql[i] = '\0';
+    for (i = 0; i < sizeof(tl) - 1 && n->title[i]; i++) tl[i] = (char)tolower((unsigned char)n->title[i]);
+    tl[i] = '\0';
+    for (i = 0; i < sizeof(cl) - 1 && n->content[i]; i++) cl[i] = (char)tolower((unsigned char)n->content[i]);
+    cl[i] = '\0';
     return strstr(tl, ql) != NULL || strstr(cl, ql) != NULL;
 }
 
@@ -602,11 +607,13 @@ static void on_table_data(App *app, Event *e) {
         n = &G->notes[G->rows[pos->row]];
         switch (pos->col) {
         case 0: cell->text = n->title; break;
-        case 1:
+        case 1: {
+            char *p;
             copy_str(prev, sizeof(prev), n->content);
-            for (char *p = prev; *p; p++) { if (*p == '\n' || *p == '\r') { *p = ' '; } }
+            for (p = prev; *p; p++) { if (*p == '\n' || *p == '\r') { *p = ' '; } }
             cell->text = prev;
             break;
+        }
         case 2:
             format_when(n->updated_at, whenbuf, sizeof(whenbuf));
             cell->text = whenbuf;
@@ -631,6 +638,7 @@ static void on_row_select(App *app, Event *e) {
 static void on_delete_clicked(App *app, Event *e) {
     uint32_t row;
     Note *n;
+    (void)app;
     (void)e;
     row = tableview_get_focus_row(G->table);
     if (row == UINT32_MAX || row >= G->row_count) { set_status("Select a note to delete."); return; }
@@ -749,7 +757,7 @@ static void open_editor(const Note *note) {
         window_title(G->edit_window, "Edit Note");
         edit_text(G->title_edit, note->title);
         textview_clear(G->content_edit);
-        textview_writef(G->content_edit, note->content ? note->content : "");
+        textview_writef(G->content_edit, note->content);
         textview_select(G->content_edit, -1, -1);
     } else {
         memset(&G->editing, 0, sizeof(G->editing));
@@ -1131,11 +1139,14 @@ static void do_sync(void) {
                             json_get_string(remote, "rev", remote_rev, sizeof(remote_rev));
                             if (remote_rev[0] == '\0') json_get_string(remote, "_rev", remote_rev, sizeof(remote_rev));
                             if (remote_ts > updated_at && !deleted) {
-                                /* remote wins */
-                                char rtitle[256], rcontent[8192];
+                                char rtitle[256];
+                                char rcontent[8192];
+                                char *rdoc;
+                                rtitle[0] = '\0';
+                                rcontent[0] = '\0';
                                 json_get_string(remote, "title", rtitle, sizeof(rtitle));
                                 json_get_string(remote, "content", rcontent, sizeof(rcontent));
-                                char *rdoc = make_note_json(rtitle, rcontent, remote_ts);
+                                rdoc = make_note_json(rtitle, rcontent, remote_ts);
                                 if (rdoc) {
                                     sqlite3_stmt *up = NULL;
                                     if (sqlite3_prepare_v2(G->db, "UPDATE documents SET _rev=?, doc=?, pending=0, deleted=0, updated_at=? WHERE _id=?", -1, &up, NULL) == SQLITE_OK) {
@@ -1149,11 +1160,11 @@ static void do_sync(void) {
                                     free(rdoc);
                                 }
                             } else if (remote_rev[0] != '\0') {
-                                /* local wins/tie: retry with remote rev */
                                 char body2[9200];
+                                char *r3 = NULL;
+                                long st3 = 0;
                                 if (deleted) snprintf(body2, sizeof(body2), "{\"_id\":\"%s\",\"_rev\":\"%s\",\"_deleted\":true}", id, remote_rev);
                                 else snprintf(body2, sizeof(body2), "{\"_id\":\"%s\",\"_rev\":\"%s\",%s", id, remote_rev, (doc && doc[0]=='{') ? doc+1 : "\"type\":\"note\"}");
-                                char *r3 = NULL; long st3 = 0;
                                 if (http_json("PUT", url, G->user, G->password, body2, &st3, &r3) == 0 && (st3 == 200 || st3 == 201) && r3) {
                                     char nr[256];
                                     if (json_get_string(r3, "rev", nr, sizeof(nr))) {
@@ -1305,11 +1316,15 @@ static Menu *app_menubar(void) {
     Menu *menubar = menu_create();
     Menu *file = menu_create();
     Menu *edit = menu_create();
-
     MenuItem *file_item = menuitem_create();
     MenuItem *new_item = menuitem_create();
     MenuItem *sync_item = menuitem_create();
     MenuItem *quit_item = menuitem_create();
+    MenuItem *edit_item = menuitem_create();
+    MenuItem *del_item = menuitem_create();
+    MenuItem *undo_item = menuitem_create();
+    MenuItem *settings_item = menuitem_create();
+
     menuitem_text(file_item, "File");
     menuitem_text(new_item, "New Note");
     menuitem_OnClick(new_item, listener(NULL, on_new_clicked, App));
@@ -1324,10 +1339,6 @@ static Menu *app_menubar(void) {
     menuitem_submenu(file_item, &file);
     menu_add_item(menubar, file_item);
 
-    MenuItem *edit_item = menuitem_create();
-    MenuItem *del_item = menuitem_create();
-    MenuItem *undo_item = menuitem_create();
-    MenuItem *settings_item = menuitem_create();
     menuitem_text(edit_item, "Edit");
     menuitem_text(del_item, "Delete Note");
     menuitem_OnClick(del_item, listener(NULL, on_delete_clicked, App));
@@ -1378,18 +1389,15 @@ static Layout *main_layout(void) {
     tableview_size(G->table, s2df(820, 420));
     tableview_OnData(G->table, listener(NULL, on_table_data, App));
     tableview_OnRowClick(G->table, listener(NULL, on_row_select, App));
-    tableview_new_column_text(G->table);
-    tableview_column_width(G->table, 0, 220);
-    tableview_column_limits(G->table, 0, 120, 500);
+    tableview_add_column_text(G->table);
     tableview_header_title(G->table, 0, "Title");
-    tableview_new_column_text(G->table);
-    tableview_column_width(G->table, 1, 420);
-    tableview_column_limits(G->table, 1, 150, 900);
+    tableview_column_width(G->table, 0, 220);
+    tableview_add_column_text(G->table);
     tableview_header_title(G->table, 1, "Content");
-    tableview_new_column_text(G->table);
-    tableview_column_width(G->table, 2, 120);
-    tableview_column_limits(G->table, 2, 80, 180);
+    tableview_column_width(G->table, 1, 420);
+    tableview_add_column_text(G->table);
     tableview_header_title(G->table, 2, "Updated");
+    tableview_column_width(G->table, 2, 120);
     tableview_header_resizable(G->table, TRUE);
 
     label_text(G->status_label, "Ready.");

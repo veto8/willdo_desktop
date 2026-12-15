@@ -16,15 +16,7 @@ if(APPLE)
     endif()
 endif()
 
-project(willdo_desktop VERSION 1.0.0 LANGUAGES C CXX OBJC)
-
-if(NOT CMAKE_CONFIGURATION_TYPES AND NOT CMAKE_BUILD_TYPE)
-    set(CMAKE_BUILD_TYPE "Release" CACHE STRING "Build type" FORCE)
-endif()
-
-foreach(_cfg DEBUG MINSIZEREL RELWITHDEBINFO)
-    set(CMAKE_MAP_IMPORTED_CONFIG_${_cfg} "Release")
-endforeach()
+project(willdo_desktop VERSION 1.0.0 LANGUAGES C CXX)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -53,48 +45,8 @@ find_package(nappgui REQUIRED)
 find_package(CURL REQUIRED)
 find_package(SQLite3 REQUIRED)
 
-if(APPLE)
-    add_executable(willdo_desktop MACOSX_BUNDLE
-        src/main.c
-    )
-else()
-    add_executable(willdo_desktop
-        src/main.c
-    )
-endif()
+include("${NAPPGUI_ROOT_PATH}/prj/NAppProject.cmake")
+include("${NAPPGUI_ROOT_PATH}/prj/NAppCompilers.cmake")
 
-target_include_directories(willdo_desktop PRIVATE
-    "${CMAKE_CURRENT_SOURCE_DIR}/src"
-    "${NAPPGUI_INCLUDE_PATH}"
-    ${CURL_INCLUDE_DIRS}
-    ${SQLite3_INCLUDE_DIRS}
-)
-
-target_link_libraries(willdo_desktop PRIVATE
-    couchdb_sync_c
-    nappgui::osapp
-    nappgui::gui
-    nappgui::osgui
-    nappgui::draw2d
-    nappgui::geom2d
-    nappgui::core
-    nappgui::osbs
-    nappgui::sewer
-    CURL::libcurl
-    SQLite::SQLite3
-)
-
-if(APPLE)
-    set_target_properties(willdo_desktop PROPERTIES
-        LINKER_LANGUAGE CXX
-        MACOSX_BUNDLE_BUNDLE_NAME "willdo_desktop"
-        MACOSX_BUNDLE_GUI_IDENTIFIER "local.willdo_desktop"
-        MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}"
-        MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
-    )
-    target_link_libraries(willdo_desktop PRIVATE
-        "-framework Cocoa"
-        "-framework UniformTypeIdentifiers"
-        "-framework WebKit"
-    )
-endif()
+nap_config_compiler()
+nap_project_desktop_app(willdo_desktop src)

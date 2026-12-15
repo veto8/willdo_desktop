@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>willdo_desktop</title>
+  <style>
+    :root { --bg:#f6f3ea; --ink:#1f2a2a; --muted:#5a6666; --card:#fffdf8; --line:#d8d2c4; --accent:#2f7d66; }
+    * { box-sizing: border-box; }
+    body { margin:0; font-family: Georgia, "Times New Roman", serif; color:var(--ink); background:linear-gradient(180deg,#efe9d8 0%,var(--bg) 100%); }
+    main { max-width: 860px; margin: 0 auto; padding: 48px 24px 64px; }
+    .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:28px; box-shadow:0 8px 24px rgba(31,42,42,.06); }
+    .head { display:flex; gap:24px; align-items:flex-start; flex-wrap:wrap; }
+    .head img { width:120px; height:auto; flex:0 0 auto; }
+    h1 { margin:0 0 8px; font-size:2.2rem; }
+    p { line-height:1.6; }
+    .lead { color:var(--muted); font-size:1.1rem; margin-top:0; }
+    .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:16px; margin-top:24px; }
+    .box { border:1px solid var(--line); border-radius:12px; padding:16px; background:#fff; }
+    .box h2 { margin:0 0 8px; font-size:1rem; }
+    .box p { margin:0; color:var(--muted); font-size:.95rem; }
+    code { background:#f3efe5; padding:2px 6px; border-radius:4px; }
+    a { color:var(--accent); }
+    footer { margin-top:20px; color:var(--muted); font-size:.92rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="card">
+      <div class="head">
+        <img src="../../willdo_desktop.svg" alt="willdo_desktop logo">
+        <div>
+          <h1>willdo_desktop</h1>
+          <p class="lead">A desktop note app in C with NAppGUI, local SQLite storage, and CouchDB sync.</p>
+          <p>willdo_desktop is the desktop counterpart of the Willdo iPhone/iPad app. It keeps notes as JSON documents with a <code>type</code> field, stores them locally, and can sync them with a CouchDB database.</p>
+        </div>
+      </div>
+      <div class="grid">
+        <div class="box">
+          <h2>Notes</h2>
+          <p>Create, edit, search, and delete notes. Titles can be derived from the first line of content.</p>
+        </div>
+        <div class="box">
+          <h2>Local First</h2>
+          <p>Notes live in a local SQLite database so the app works without a network connection.</p>
+        </div>
+        <div class="box">
+          <h2>CouchDB Sync</h2>
+          <p>Manual sync pushes and pulls note documents. Conflicts are resolved using <code>updated_at</code>.</p>
+        </div>
+        <div class="box">
+          <h2>Stack</h2>
+          <p>C11, NAppGUI, CMake, SQLite, and <code>couchdb_sync_c</code> for local CRUD and sync plumbing.</p>
+        </div>
+      </div>
+      <footer>
+        Source: <a href="https://github.com/veto8/willdo_desktop">github.com/veto8/willdo_desktop</a>
+      </footer>
+    </div>
+  </main>
+</body>
+</html>

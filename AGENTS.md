@@ -31,7 +31,9 @@ the first type.
 - `src/main.c` — NAppGUI app: note list (search/filter, delete, undo), editor window, settings window, local SQLite store (`documents`/`sync_state`, iOS-compatible schema), CouchDB push/pull sync
 - `CMakeLists.txt` — desktop app definition; resolves `../couchdb_sync_c`, links NAppGUI + curl + sqlite3
 - `build.sh` — configure, build, run (`release`, `debug`, `gdb`, `asan`)
-- `ask.sh`, `ask.d/` — task runner and helper scripts
+- `ask.sh` — task runner switch (menu + dispatch)
+- `ask.d/` — task scripts (`install_nappgui_*.sh`, `build.sh`, `create_config.sh`, `clean_db.sh`, `lib.sh`)
+- `pages/public/index.html` — static project page
 - `couchdb.conf.example` — config template; `couchdb.conf` is gitignored
 - `PLAN.md` — parity mapping and open decisions
 
