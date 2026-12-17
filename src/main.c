@@ -285,11 +285,14 @@ static void database_name_for_user(const char *username, char *out, size_t out_s
     out[j] = '\0';
 }
 
-static void load_config(void) {
-    sqlite3_stmt *st = NULL;
+static void set_db_path(void) {
     const char *home = getenv("HOME");
     if (home) snprintf(G->db_path, sizeof(G->db_path), "%s/.local/share/willdo_desktop/willdo.db", home);
     else copy_str(G->db_path, sizeof(G->db_path), "willdo.db");
+}
+
+static void load_config(void) {
+    sqlite3_stmt *st = NULL;
     copy_str(G->database, sizeof(G->database), "willdo");
     copy_str(G->database_auto, sizeof(G->database_auto), "");
     G->sync_enabled = FALSE;
@@ -816,6 +819,11 @@ static void on_settings_close(App *app, Event *e) {
     if (G->settings_window) window_hide(G->settings_window);
 }
 
+static void on_settings_window_close(App *app, Event *e) {
+    (void)app;
+    *event_result(e, bool_t) = TRUE;
+}
+
 static void on_settings_remove(App *app, Event *e) {
     (void)app; (void)e;
     copy_str(G->host, sizeof(G->host), "");
@@ -841,8 +849,44 @@ static void on_settings_sync_now(App *app, Event *e) {
     do_sync();
 }
 
+static void on_log_clear(App *app, Event *e) {
+    (void)app; (void)e;
+    G->sync_log[0] = '\0';
+    if (G->set_log) textview_clear(G->set_log);
+    if (G->settings_status) label_text(G->settings_status, "Log cleared.");
+}
+
+static void on_log_copy_idle(App *app, Event *e) {
+    (void)app; (void)e;
+    if (!G->set_log) return;
+    textview_copy(G->set_log);
+    textview_select(G->set_log, -1, -1);
+    if (G->settings_status) label_text(G->settings_status, "Log copied to clipboard.");
+}
+
+static void on_log_copy(App *app, Event *e) {
+    (void)app; (void)e;
+    if (!G->set_log) return;
+    textview_select(G->set_log, 0, -1);
+    gui_OnIdle(listener(NULL, on_log_copy_idle, App));
+}
+
+static void on_log_save(App *app, Event *e) {
+    const char_t *ftypes[] = {"log", "txt"};
+    const char_t *path;
+    (void)app; (void)e;
+    path = comwin_save_file(G->settings_window, "Save log", ftypes, 2, NULL, "willdo_desktop.log");
+    if (!path) return;
+    if (hfile_from_data(path, (const byte_t *)G->sync_log, (uint32_t)strlen(G->sync_log), NULL)) {
+        if (G->settings_status) label_text(G->settings_status, "Log saved.");
+    } else {
+        if (G->settings_status) label_text(G->settings_status, "Could not save log.");
+    }
+}
+
 static Layout *settings_layout(void) {
-    Layout *layout = layout_create(2, 9);
+    Layout *layout = layout_create(1, 6);
+    Layout *form = layout_create(2, 5);
     Label *lh = label_create();
     Label *lu = label_create();
     Label *ld = label_create();
@@ -855,6 +899,10 @@ static Layout *settings_layout(void) {
     Button *sync = button_push();
     Button *remove = button_push();
     Button *close = button_push();
+    Layout *logbar = layout_create(4, 1);
+    Button *log_copy = button_push();
+    Button *log_save = button_push();
+    Button *log_clear = button_push();
     G->set_host = edit_create();
     G->set_user = edit_create();
     G->set_db = edit_create();
@@ -877,6 +925,12 @@ static Layout *settings_layout(void) {
     button_text(sync, "Sync Now");
     button_text(remove, "Remove Server");
     button_text(close, "Close");
+    button_text(log_copy, "Copy");
+    button_text(log_save, "Save Log...");
+    button_text(log_clear, "Clear");
+    button_OnClick(log_copy, listener(NULL, on_log_copy, App));
+    button_OnClick(log_save, listener(NULL, on_log_save, App));
+    button_OnClick(log_clear, listener(NULL, on_log_clear, App));
     button_OnClick(save, listener(NULL, on_settings_save, App));
     button_OnClick(sync, listener(NULL, on_settings_sync_now, App));
     button_OnClick(remove, listener(NULL, on_settings_remove, App));
@@ -888,32 +942,46 @@ static Layout *settings_layout(void) {
     edit_text(G->set_pass, G->password);
     button_state(G->set_sync, G->sync_enabled ? ekGUI_ON : ekGUI_OFF);
     label_text(G->settings_status, "");
-    layout_label(layout, lh, 0, 0); layout_edit(layout, G->set_host, 1, 0);
-    layout_label(layout, lu, 0, 1); layout_edit(layout, G->set_user, 1, 1);
-    layout_label(layout, ld, 0, 2); layout_edit(layout, G->set_db, 1, 2);
-    layout_label(layout, lp, 0, 3); layout_edit(layout, G->set_pass, 1, 3);
-    layout_label(layout, ls, 0, 4); layout_button(layout, G->set_sync, 1, 4);
-    layout_label(layout, info, 0, 5);
-    layout_label(layout, G->settings_status, 0, 6);
+
+    layout_label(form, lh, 0, 0); layout_edit(form, G->set_host, 1, 0);
+    layout_label(form, lu, 0, 1); layout_edit(form, G->set_user, 1, 1);
+    layout_label(form, ld, 0, 2); layout_edit(form, G->set_db, 1, 2);
+    layout_label(form, lp, 0, 3); layout_edit(form, G->set_pass, 1, 3);
+    layout_label(form, ls, 0, 4); layout_button(form, G->set_sync, 1, 4);
+    layout_hmargin(form, 0, 10);
+    layout_vmargin(form, 0, 6);
+    layout_vmargin(form, 1, 6);
+    layout_vmargin(form, 2, 6);
+    layout_vmargin(form, 3, 6);
+    layout_hexpand(form, 1);
+
     layout_button(buttons, save, 0, 0);
     layout_button(buttons, sync, 1, 0);
     layout_button(buttons, remove, 2, 0);
     layout_button(buttons, close, 3, 0);
-    layout_layout(layout, buttons, 0, 7);
-    layout_label(layout, ll, 0, 8);
-    layout_textview(layout, G->set_log, 1, 8);
-    layout_hmargin(layout, 0, 10);
+
+    layout_layout(layout, form, 0, 0);
+    layout_label(layout, info, 0, 1);
+    layout_label(layout, G->settings_status, 0, 2);
+    layout_layout(layout, buttons, 0, 3);
+    layout_label(logbar, ll, 0, 0);
+    layout_button(logbar, log_copy, 1, 0);
+    layout_button(logbar, log_save, 2, 0);
+    layout_button(logbar, log_clear, 3, 0);
+    layout_halign(logbar, 0, 0, ekLEFT);
+    layout_hexpand(logbar, 0);
+    layout_hmargin(logbar, 1, 4);
+    layout_hmargin(logbar, 2, 4);
+    layout_layout(layout, logbar, 0, 4);
+    layout_textview(layout, G->set_log, 0, 5);
     layout_vmargin(layout, 0, 6);
     layout_vmargin(layout, 1, 6);
     layout_vmargin(layout, 2, 6);
     layout_vmargin(layout, 3, 6);
-    layout_vmargin(layout, 4, 6);
-    layout_vmargin(layout, 5, 6);
-    layout_vmargin(layout, 6, 6);
-    layout_vmargin(layout, 7, 6);
-    layout_vsize(layout, 8, 140);
-    layout_hexpand(layout, 1);
-    layout_hsize(layout, 1, 420);
+    layout_vmargin(layout, 4, 4);
+    layout_vsize(layout, 5, 160);
+    layout_hexpand(layout, 0);
+    layout_hsize(layout, 0, 520);
     layout_margin(layout, 10);
     return layout;
 }
@@ -927,6 +995,7 @@ static void open_settings_window(void) {
         panel_layout(panel, settings_layout());
         window_panel(G->settings_window, panel);
         window_title(G->settings_window, "Settings");
+        window_OnClose(G->settings_window, listener(NULL, on_settings_window_close, App));
     } else {
         edit_text(G->set_host, G->host);
         edit_text(G->set_user, G->user);
@@ -1442,9 +1511,9 @@ static void on_window_close(App *app, Event *e) {
 static App *i_create(void) {
     Panel *panel;
     G = heap_new0(App);
+    set_db_path();
     ensure_db();
     load_config();
-    ensure_db(); /* in case db_path changed */
     G->window = window_create(ekWINDOW_STDRES);
     panel = panel_create();
     panel_layout(panel, main_layout());
